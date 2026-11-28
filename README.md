@@ -27,3 +27,16 @@ Optional: if you already run an Ollama-compatible model on `127.0.0.1:11434`, pa
 - Labels partial coverage explicitly, keeps a last-complete snapshot and emits structured local trace events. Per-run budgets can cause partial results. The newest report and snapshot are each atomic files, not a multi-file transaction.
 
 Public sources: [Make.fun developers](https://make.fun/developers), [terms and fees](https://make.fun/terms), [known no-payout example](https://make.fun/bounty/elevator-dispatch-01-run-20261126). Source-specific integration; unexpected schema changes fail closed rather than providing a definite conclusion.
+
+## Evidence for reviewers
+
+- [Reviewed live run](traces/makefun-reviewed-20261128.md) and [machine-readable trace](traces/makefun-reviewed-20261128.ndjson).
+- [Before/after release review](tests/RELEASE-REVIEW.md): the board publication date alone is not proof that a bounty is accepting submissions.
+- [Official Trap Pack results](tests/AGENTWARE-PACK-RESULTS.md): input-boundary coverage and explicit scope limits, not a claim of 20 general scenario passes.
+
+### Updated demonstration: actionable next checks
+
+- [28-second demo](https://raw.githubusercontent.com/chenzifan63-svg/bounty-lantern/main/Bounty-Lantern-demo-v2.mp4): real public-board scan, no keyboard input between trigger and report. The recording condenses console lines for readability.
+- [Report from that live run](traces/makefun-next-steps-20261128.md) and [its machine-readable trace](traces/makefun-next-steps-20261128.ndjson).
+- The new report gives a safe next step for missing fee or opening evidence, build-record requirements, and practice/final/settlement status. One example per distinct blocker keeps it short. Selection rules and permissions are unchanged.
+- Same-input replay preserved the previous verified snapshot byte for byte; 17 normal tests passed. The [official pack replay](tests/AGENTWARE-PACK-RESULTS.md) produced the same sanitized trace.
