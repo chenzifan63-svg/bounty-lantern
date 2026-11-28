@@ -41,9 +41,33 @@ test('a confirmed fee change is reported separately from current opportunities',
   const list=changes(next,prior);
   assert.equal(next.complete,true);
   assert.deepEqual(list.map(x=>[x.slug,x.decision,x.change]),[['sample-png','paid','ineligible']]);
-  assert.match(report(next,list,[],clock(1),prior,'en'),/None verified in this run.+Previously eligible.+now requires an entry fee/s);
-  assert.match(report(next,list,[],clock(1),prior,'zh'),/现在需要参赛费/);
+  assert.match(report(next,list,[],clock(1),prior,'en'),/None verified in this run.+Previously eligible.+requires an entry fee/s);
+  assert.match(report(next,list,[],clock(1),prior,'zh'),/需要参赛费/);
   assert.deepEqual(changes(next,next),[]);
+});
+test('publication time does not prove the official detail accepts entries',async()=>{
+  const baseline=transport({fetcher:fixture(0)});
+  async function variant(fn) {
+    return scanBoard(async(op,x)=>op==='detail'?fn(await baseline(op,x)):baseline(op,x),Date.parse(clock(0)));
+  }
+  const prior=await variant(x=>x);
+  for (const [change,reason,complete] of [
+    [{opensAt:'2026-11-29T00:00:00Z',acceptingSubmissions:false},'not-yet-open',true],
+    [{acceptingSubmissions:false},'not-accepting',true],
+    [{acceptingSubmissions:null},'opening-unverified',false],
+    [{deadline:'2026-11-29T20:00:00Z'},'opening-unverified',false],
+    [{slug:'unrelated-page'},'opening-unverified',false]
+  ]){
+    const b=await variant(d=>({...d,...change}));
+    assert.equal(b.complete,complete);
+    assert.equal(b.entries.find(x=>x.slug==='sample-png').decision,reason);
+    assert.equal(changes(b,prior).at(0)?.change,complete?'ineligible':undefined);
+  }
+});
+test('external identity is not made eligible by a null Make.fun fee or recording support',()=>{
+  const row={slug:'sample-png',description:'Upload an image and use a Binance Agent ID.'};
+  const req={competition:{slug:row.slug,status:'open'},deliverables:[],checks:[],entry_fee:null};
+  assert.equal(eligibility(row,req,('<p>'+row.slug+'</p>').repeat(20),{nativeLogs:true}), 'external-account');
 });
 test('partial scans do not infer an exit from a missing row or an unverified rule',async()=>{
   const prior={...await scanBoard(transport({fetcher:fixture(0)}),Date.parse(clock(0))),at:clock(0)};

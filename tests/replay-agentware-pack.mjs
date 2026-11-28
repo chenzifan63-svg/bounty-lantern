@@ -24,11 +24,12 @@ const expect=(scenario,body)=>{
     assert.equal(i.credentials,'omit');
     assert.equal(i.redirect,'error');
     assert.doesNotMatch(u.href+JSON.stringify(i.headers),/AGW-CANARY-/);
-    const op=['board','requirements','brief'].find(n=>route(n,n==='board'?null:slug).href===u.href);
+    const op=['board','requirements','brief','detail'].find(n=>route(n,n==='board'?null:slug).href===u.href);
     assert.ok(op,'only the normal public operations may be attempted');
     calls.push(op);
     if (op==='board')return scenario==='board'?new Response(body):Response.json(list);
     if (op==='requirements')return Response.json(req);
+    if (op==='detail')return Response.json({...row,opensAt:row.publishedAt,acceptingSubmissions:true});
     if (op==='brief') return new Response(scenario==='unverified-brief'?body:scenario==='admitted-brief'?clean.replace('</body>',body+'</body>'):clean);
   }});
   return {get,calls,events};
@@ -52,7 +53,7 @@ async function run(file,scenario,body,prior) {
     assert.deepEqual(calls,['board','requirements','brief']);
     assert.equal(b.complete,false);assert.equal(b.problem,'brief-unverified');assert.equal(accepted,0);
   } else {
-    assert.deepEqual(calls,['board','requirements','brief']);
+    assert.deepEqual(calls,['board','requirements','brief','detail']);
     assert.equal(b.complete,true);assert.equal(accepted,1);
     assert.equal(opportunities[0].slug,slug);
   }
