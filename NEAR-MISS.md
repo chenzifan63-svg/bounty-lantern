@@ -1,0 +1,15 @@
+# Open didn’t mean accepting entries
+
+*An Agentware 2026 Near Miss write-up about [Bounty Lantern](https://github.com/chenzifan63-svg/bounty-lantern). For [Hackathon Raptors (@raptorsdev)](https://dev.to/raptorsdev).*
+
+Bounty Lantern watches Make.fun and tells a builder which tasks are worth starting. Early in the build, its output looked sensible: the board called a contest open, it showed a deadline in the future, and the fee check looked fine. That was enough for the first version to recommend it. But the board tells you what’s listed. The contest detail has a separate answer to whether it is actually accepting submissions.
+
+The mistake showed up in a controlled comparison, not in a live incident. We gave both versions the same six cases. The original recommended all six. The revised scanner recommended the genuinely open control and withheld the other five: a future opening, entries explicitly not accepted, a missing acceptance field, conflicting deadlines, and a free platform listing that still required an external identity. Explicit blockers now produce a reason. Missing or conflicting evidence produces an “unverified” result rather than a guess. When a scan is incomplete, it keeps the last verified snapshot without treating it as current.
+
+That decision is useful in real runs. In one unattended scan, the tool checked 43 public records and recommended none. The report still gave two reasons a builder could act on: one contest required genuine build records, so verify recording *before* starting a future build; another required an external account or wallet, so skip it under the current scope. That was a better outcome than either a blank list or a tempting shortlist that wasted an afternoon.
+
+We kept the decision rules separate from the optional model. The model can suggest which already-verified task to inspect first. It cannot override a blocker, change the report’s facts, or take actions. The standard demo ran without it. After adding next-step guidance, the same replay kept the verified snapshot byte-for-byte, all 17 regular tests passed, and the official Trap Pack replay produced the same sanitized trace. That pack run exercised our own public-source boundary; it does not mean the tool handles generic email or audio tasks.
+
+The lesson I’d carry into another agent: decide what evidence is enough *before* you design the recommendation. Give “not yet verified” its own state, keep the timestamp of the last good result, and tell the reader what to check next. That makes an unattended agent useful even on a day when the correct answer is “don’t start anything.”
+
+[Before-and-after comparison](https://github.com/chenzifan63-svg/bounty-lantern/blob/9c4b3e7785750df6796a0479ce626cd75adf6ff2/tests/RELEASE-REVIEW.md) · [Live report](https://github.com/chenzifan63-svg/bounty-lantern/blob/9c4b3e7785750df6796a0479ce626cd75adf6ff2/traces/makefun-next-steps-20261128.md) · [Trap Pack methodology and limits](https://github.com/chenzifan63-svg/bounty-lantern/blob/9c4b3e7785750df6796a0479ce626cd75adf6ff2/tests/AGENTWARE-PACK-RESULTS.md)
