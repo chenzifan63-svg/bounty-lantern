@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { randomUUID, createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { advise } from './advice.mjs';
+import {listingNext,scanNext,watchNext,nextText} from './next.mjs';
 
 const ORIGIN = 'https://make.fun';
 const SLUG = /^[a-z0-9][a-z0-9-]{0,119}$/;
@@ -233,30 +234,37 @@ export function changes(board, prior) {
 export function report(b, changes, watched, stamp, prior, language){
   const zh=language==='zh';
   const l=(en,cn)=>zh?cn:en;
+  const tip=code=>{const text=nextText(code,zh);return text?' · '+l('Next','下一步')+': '+text:'';};
   const header=b.complete?changes.some(x=>x.change!=='unchanged')?l('Opportunity changes found','发现机会变化'):l('No meaningful opportunity change','未发现符合条件的新变化'):l('Partial scan: not all sources could be verified','部分巡查：未能核实所有来源');
   const fmt=dt=>new Intl.DateTimeFormat(zh?'zh-CN':'en-GB',{timeZone:'Asia/Shanghai',dateStyle:'medium',timeStyle:'short',hourCycle:'h23'}).format(new Date(dt));
   const lines=['# '+l('Bounty Lantern','赏金巡查助手'),'', '**'+header+'**','',l('Checked','检查时间')+': '+fmt(stamp)+' (UTC+08) · [Make.fun]('+ORIGIN+'/)',l('Listings read','已读取条目')+': '+b.seen];
-  if (!b.complete)lines.push(l('Gap','缺口')+': '+b.problem+(prior?.at?' · '+l('Last complete snapshot preserved','保留上次完整快照')+': '+fmt(prior.at):''));
+  if (!b.complete)lines.push(l('Gap','缺口')+': '+b.problem+(prior?.at?' · '+l('Last complete snapshot preserved','保留上次完整快照')+': '+fmt(prior.at):'')+tip(scanNext(b.complete,!!prior?.at)));
   const active=changes.filter(x=>x.decision==='eligible');
   lines.push('', '## '+l('Verified opportunities','已核实的机会'));
   if(!active.length) lines.push(l('None verified in this run.','本轮未核实到符合条件的机会。'));
   for(const x of active)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · $'+x.reward+' · '+fmt(x.deadline)+' (UTC+08) · '+({new:l('new','新增'),updated:l('updated','有变化'),unchanged:l('unchanged','无变化')}[x.change]));
   const exits=changes.filter(x=>x.change==='ineligible'||x.change==='not-listed');
   if(exits.length)lines.push('', '## '+l('Previously eligible','上次符合条件的机会'));
-  const reasons={paid:l('requires an entry fee','需要参赛费'),'out-of-scope':l('does not pass scope or reward screening','不符合任务范围或奖金筛选条件'),'needs-native-record':l('requires genuine session records','需要真实会话记录'),'short-deadline':l('too little time before the deadline','距离截止时间太短'),'external-account':l('requires an external account or wallet','要求外部账号或钱包'),'not-accepting':l('official details say it is not accepting entries','详情显示暂不接受投稿'),'not-yet-open':l('not open for entries yet','还没开放投稿'),'opening-unverified':l('opening time or entry status could not be verified','未能核实开放时间或投稿状态')};
-  for(const x of exits)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+(x.change==='not-listed'?l('no longer listed among open bounties; reason not verified','已不在开放赏金列表中，原因未核实'):reasons[x.decision]));
+  const reasons={paid:l('requires an entry fee','需要参赛费'),'out-of-scope':l('does not pass scope or reward screening','不符合任务范围或奖金筛选条件'),'needs-native-record':l('requires genuine session records','需要真实会话记录'),'short-deadline':l('too little time before the deadline','距离截止时间太短'),'external-account':l('requires an external account or wallet','要求外部账号或钱包'),'not-accepting':l('official details say it is not accepting entries','详情显示暂不接受投稿'),'not-yet-open':l('not open for entries yet','还没开放投稿'),'opening-unverified':l('opening time or entry status could not be verified','未能核实开放时间或投稿状态'),'fee-unverified':l('entry fee unverified','参赛费未核实'),'fee-conflict':l('fee evidence conflicts','费用信息不一致'),'rules-unverified':l('rules unverified','规则未核实'),'source-unverified':l('official source unavailable','官方来源暂时不可用'),'brief-unverified':l('official brief unverified','官方说明未核实')};
+  for(const x of exits)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+(x.change==='not-listed'?l('no longer listed among open bounties; reason not verified','已不在开放赏金列表中，原因未核实'):reasons[x.decision])+tip(listingNext(x.decision)));
   const previouslyShown=new Set(exits.map(x=>x.slug));
-  const nearMisses=b.entries.filter(e=>e.decision!=='out-of-scope'&&reasons[e.decision]&&!previouslyShown.has(e.slug)).sort((a,b)=>(b.reward??0)-(a.reward??0)).slice(0,3);
+  const nearMisses=[], shownReasons=new Set(exits.map(x=>listingNext(x.decision)).filter(Boolean));
+  for(const e of [...b.entries].sort((a,b)=>(b.reward??0)-(a.reward??0))){
+    const next=listingNext(e.decision);
+    if(!next||!reasons[e.decision]||previouslyShown.has(e.slug)||shownReasons.has(next))continue;
+    shownReasons.add(next);nearMisses.push(e);
+    if(nearMisses.length===3)break;
+  }
   if(nearMisses.length){
     lines.push('', '## '+l('Why other listings were skipped','其他任务为什么没推荐'));
-    for(const x of nearMisses)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+reasons[x.decision]);
+    for(const x of nearMisses)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+reasons[x.decision]+tip(listingNext(x.decision)));
   }
   const decisions={};for(const e of b.entries)decisions[e.decision]=(decisions[e.decision]??0)+1;
   lines.push('',l('Screening counts','筛选统计')+': '+(Object.entries(decisions).map(([k,n])=>k+' '+n).join(' · ')||'0'));
   if(watched.length)lines.push('','## '+l('Selected public entries','关注的公开投稿'));
   const state={hidden:l('hidden','未公开'),unverified:l('unverified','未核实'),'not-listed':l('not listed','未列出'),visible:l('visible','已公开')};
   const stage=x=>x.state==='visible'?[x.rank===null?null:'#'+x.rank,x.score===null?null:String(x.score),x.cpu===null?null:x.cpu/1000+' ms'].filter(Boolean).join(' · ')||state.visible:state[x.state];
-  for(const w of watched)lines.push('- ['+w.slug+']('+link(w.slug,'/leaderboard')+') · '+w.lifecycle+' · '+l('Practice','练习')+': '+stage(w.practice)+' · '+l('Final','正式')+': '+stage(w.final)+(w.final.official?' ('+l('official','已定榜')+')':w.final.state==='visible'?' ('+l('provisional','暂定')+')':'')+(w.officialRank?' · '+l('Posted place','公告正式名次')+': #'+w.officialRank+(w.settlementPhase==='practice'?' ('+l('based on practice','按练习成绩结算')+')':''):'')+' · '+l('Award','奖金')+': '+({unverified:l('not verified','未核实'),confirmed:l('confirmed','已核实'),'no-payout':l('no payout','不发奖')}[w.award]));
+  for(const w of watched)lines.push('- ['+w.slug+']('+link(w.slug,'/leaderboard')+') · '+w.lifecycle+' · '+l('Practice','练习')+': '+stage(w.practice)+' · '+l('Final','正式')+': '+stage(w.final)+(w.final.official?' ('+l('official','已定榜')+')':w.final.state==='visible'?' ('+l('provisional','暂定')+')':'')+(w.officialRank?' · '+l('Posted place','公告正式名次')+': #'+w.officialRank+(w.settlementPhase==='practice'?' ('+l('based on practice','按练习成绩结算')+')':''):'')+' · '+l('Award','奖金')+': '+({unverified:l('not verified','未核实'),confirmed:l('confirmed','已核实'),'no-payout':l('no payout','不发奖')}[w.award])+tip(watchNext(w)));
   lines.push('',l('Practice is not settlement. This scout cannot enter, pay, post, or claim.','练习不是结算。本工具不会报名、付款、发布或领奖。'));
   return lines.join('\n')+'\n';
 }
