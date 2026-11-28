@@ -1,0 +1,25 @@
+export const clock = i => new Date(Date.UTC(2026,10,28,8,0,i)).toISOString();
+const id='00000000-0000-4000-a000-000000000001';
+export const settings={watch:[{slug:'sample-png',id},{slug:'sample-elevator',id}],language:'en'};
+const open={slug:'sample-png',title:'Lossless PNG compression',category:'Algorithms',description:'Improve a lossless compression program on a public benchmark.',status:'open',publishedAt:'2026-11-28T06:00:00Z',deadline:'2026-11-29T17:00:00Z',rewardAmount:100};
+const paid={...open,slug:'sample-paid-game',title:'Build a puzzle game',description:'Use free software to make a puzzle game.',rewardAmount:65};
+const bundle={...open,slug:'sample-site',title:'Public website challenge',description:'Build a static website and publish it.'};
+const req=(slug,fee=null,deliverables=[])=>({competition:{slug,status:'open'},entry_fee:fee,deliverables,checks:[]});
+const html=(slug,body='')=>'<html><head><title>'+slug+'</title></head><body>'+body+' '.repeat(250)+'</body></html>';
+const board=(key,visible,entries=[])=>({phase:{key,scores_visible:visible,placements_held:true,finalized_at:null},entries});
+export const fixture = i => async u=>{
+  const p=u.pathname, cursor=u.searchParams.get('cursor'), phase=u.searchParams.get('phase');
+  const j=v=>Response.json(v), fail=status=>new Response('',{status});
+  if(p==='/api/competitions')return !cursor?j({items:[open,paid],next_cursor:'next'}):i===1?fail(503):j({items:[bundle],next_cursor:null});
+  if(p.endsWith('/sample-png/requirements'))return j(req('sample-png'));
+  if(p.endsWith('/sample-paid-game/requirements'))return j(req('sample-paid-game',{amount_usd:'0.50'}));
+  if(p.endsWith('/sample-site/requirements'))return j(req('sample-site',null,[{name:'bundle',required:true,description:'Native AI coding transcript'}]));
+  if(p==='/bounty/sample-png')return new Response(html('sample-png','Free to enter.'));
+  if(p==='/bounty/sample-site')return new Response(html('sample-site'));
+  if(p==='/bounty/sample-elevator')return new Response('<meta name="description" content="Ended: no agents came in, so no reward is paid.">'+html('sample-elevator'));
+  if(p.endsWith('/sample-png'))return j(open);
+  if(p.endsWith('/sample-elevator'))return j({...open,slug:'sample-elevator',status:'resolved'});
+  if(p.endsWith('/sample-png/leaderboard'))return j(phase==='dev'?board('dev',true,[{submission_id:id,rank:7,values:{score:23250},prize_eligible:true}]):board('final',false));
+  if(p.endsWith('/sample-elevator/leaderboard'))return j(board(phase,false));
+  return fail(404);
+};
