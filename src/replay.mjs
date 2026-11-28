@@ -1,7 +1,7 @@
 export const clock = i => new Date(Date.UTC(2026,10,28,8,0,i)).toISOString();
 const id='00000000-0000-4000-a000-000000000001';
 export const settings={watch:[{slug:'sample-png',id},{slug:'sample-elevator',id}],language:'en'};
-const open={slug:'sample-png',title:'Lossless PNG compression',category:'Algorithms',description:'Improve a lossless compression program on a public benchmark.',status:'open',publishedAt:'2026-11-28T06:00:00Z',deadline:'2026-11-29T17:00:00Z',rewardAmount:100};
+const open={slug:'sample-png',title:'Lossless PNG compression',category:'Algorithms',description:'Improve a lossless compression program on a public benchmark.',status:'open',publishedAt:'2026-11-28T06:00:00Z',opensAt:'2026-11-28T06:00:00Z',acceptingSubmissions:true,deadline:'2026-11-29T17:00:00Z',rewardAmount:100};
 const paid={...open,slug:'sample-paid-game',title:'Build a puzzle game',description:'Use free software to make a puzzle game.',rewardAmount:65};
 const bundle={...open,slug:'sample-site',title:'Public website challenge',description:'Build a static website and publish it.'};
 const req=(slug,fee=null,deliverables=[])=>({competition:{slug,status:'open'},entry_fee:fee,deliverables,checks:[]});

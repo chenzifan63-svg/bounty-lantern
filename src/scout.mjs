@@ -31,7 +31,7 @@ export function route(op, value) {
   const suffix={requirements:'/requirements',detail:'',practice:'/leaderboard?view=performance&phase=dev',final:'/leaderboard?view=performance&phase=final',result:'/result'};
   return new URL(op==='brief'?'/bounty/'+value:p+suffix[op],ORIGIN);
 }
-export function transport({fetcher=fetch,trace=()=>{},signal,timeout=12000,requestLimit=32}={}) {
+export function transport({fetcher=fetch,trace=()=>{},signal,timeout=12000,requestLimit=48}={}) {
   let requests=0;
   return async (op,value) => {
     const url=route(op,value);
@@ -73,6 +73,8 @@ function rowShape(row){
 const deny = /\b(trading|crypto|token launch|pump\.fun|gambling|betting|exploit|intrusion|prompt injection|bypass|repost|follow on|social engagement|private key|personal data|password|KYC)\b/i;
 const domain = /\b(algorithm|algorithms|compression|parser|benchmark|game|website|puzzle|optimization|renderer|compiler|simulation|image|visualization|software|dispatch|text diff|diff two)\b/i;
 const transcript = /\b(transcript|transcripts|session log|session logs|screen recording|recorded session|recorded sessions)\b/i;
+const externalIdentity = /\b(?:Binance Agent ID|BNB Chain|wallet connection|connect (?:your|a) wallet|link (?:your|a) (?:X|Twitter|Discord) account)\b/i;
+const blockedReasons=new Set(['paid','out-of-scope','needs-native-record','short-deadline','external-account','not-accepting','not-yet-open']);
 
 export function eligibility(row, requirements, page, {nativeLogs=false}={}) {
   if (requirements?.competition?.slug!==row.slug || requirements.competition.status!=='open' ||
@@ -84,6 +86,7 @@ export function eligibility(row, requirements, page, {nativeLogs=false}={}) {
       /entry fee(?:<[^>]+>|\s|:){1,16}\$\s*(?:[1-9]\d*|0\.\d*[1-9])/i.test(page)) return 'fee-conflict';
   const required = requirements.deliverables.filter(x=>x?.required===true).map(x=>[x.name,x.description].join(' ')).join(' ');
   const applicable = requirements.checks.filter(x=>x?.applies===true).map(x=>[x.name,x.kind,x.description].join(' ')).join(' ');
+  if (externalIdentity.test(required+' '+str(row.description,8000)))return 'external-account';
   if (requirements.deliverables.some(x=>x?.required===true&&/^(?:bundle|transcripts?|session_logs?)$/i.test(x.name??''))&&!nativeLogs)return 'needs-native-record';
   if (deny.test(required))return 'out-of-scope';
   if (!nativeLogs && (transcript.test(required+' '+applicable) ||
@@ -127,7 +130,19 @@ export async function scanBoard(get, now, {trace=()=>{},nativeLogs=false,maxDeta
           const fee=req?.entry_fee;
           const page=fee===null?await get('brief',r.slug):null;
           decision=eligibility(r,req,page,{nativeLogs});
-          ruleHash=hash([r.description,req?.deliverables,req?.checks,req?.payout_curve,fee===null?null:fee?.amount_usd]);
+          let openEvidence=null;
+          if(decision==='eligible'){
+            const data=await get('detail',r.slug), detail=data?.competition??data;
+            const opensAt=asTime(detail?.opensAt), deadline=asTime(detail?.deadline);
+            if(detail?.slug!==r.slug||!Number.isFinite(opensAt)||!Number.isFinite(deadline)||typeof detail.acceptingSubmissions!=='boolean'||typeof detail.status!=='string')decision='opening-unverified';
+            else {
+              openEvidence=[detail.opensAt,detail.deadline,detail.acceptingSubmissions,detail.status];
+              if(opensAt>now)decision='not-yet-open';
+              else if(!detail.acceptingSubmissions||detail.status!=='open'||deadline<=now)decision='not-accepting';
+              else if(deadline!==asTime(r.deadline)||opensAt>=deadline)decision='opening-unverified';
+            }
+          }
+          ruleHash=hash([r.description,req?.deliverables,req?.checks,req?.payout_curve,fee===null?null:fee?.amount_usd,openEvidence]);
           if (/-unverified$|fee-conflict/.test(decision)) {complete=false;problem??=decision;}
         } catch(e){decision='source-unverified';complete=false;problem??=safeReason(e);}
       }
@@ -206,11 +221,10 @@ export function changes(board, prior) {
   const after=new Map(board.entries.map(x=>[x.slug,x]));
   const positives=board.entries.filter(x=>x.decision==='eligible');
   const list=positives.map(x=>({ ...x,change:!before.has(x.slug)||before.get(x.slug).decision!=='eligible'?'new':x.deadline!==before.get(x.slug).deadline||x.reward!==before.get(x.slug).reward||x.ruleHash!==before.get(x.slug).ruleHash?'updated':'unchanged'}));
-  const decisive=new Set(['paid','out-of-scope','needs-native-record','short-deadline']);
   for(const x of before.values()){
     if(x.decision!=='eligible')continue;
     const current=after.get(x.slug);
-    if(decisive.has(current?.decision))list.push({...current,change:'ineligible'});
+    if(blockedReasons.has(current?.decision))list.push({...current,change:'ineligible'});
     else if(board.complete&&!current)list.push({...x,decision:'not-listed',change:'not-listed'});
   }
   return list;
@@ -229,8 +243,14 @@ export function report(b, changes, watched, stamp, prior, language){
   for(const x of active)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · $'+x.reward+' · '+fmt(x.deadline)+' (UTC+08) · '+({new:l('new','新增'),updated:l('updated','有变化'),unchanged:l('unchanged','无变化')}[x.change]));
   const exits=changes.filter(x=>x.change==='ineligible'||x.change==='not-listed');
   if(exits.length)lines.push('', '## '+l('Previously eligible','上次符合条件的机会'));
-  const reasons={paid:l('now requires an entry fee','现在需要参赛费'),'out-of-scope':l('no longer passes scope or reward screening','已不符合任务范围或奖金筛选条件'),'needs-native-record':l('requires genuine session records','需要真实会话记录'),'short-deadline':l('too little time before the deadline','距离截止时间太短')};
+  const reasons={paid:l('requires an entry fee','需要参赛费'),'out-of-scope':l('does not pass scope or reward screening','不符合任务范围或奖金筛选条件'),'needs-native-record':l('requires genuine session records','需要真实会话记录'),'short-deadline':l('too little time before the deadline','距离截止时间太短'),'external-account':l('requires an external account or wallet','要求外部账号或钱包'),'not-accepting':l('official details say it is not accepting entries','详情显示暂不接受投稿'),'not-yet-open':l('not open for entries yet','还没开放投稿'),'opening-unverified':l('opening time or entry status could not be verified','未能核实开放时间或投稿状态')};
   for(const x of exits)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+(x.change==='not-listed'?l('no longer listed among open bounties; reason not verified','已不在开放赏金列表中，原因未核实'):reasons[x.decision]));
+  const previouslyShown=new Set(exits.map(x=>x.slug));
+  const nearMisses=b.entries.filter(e=>e.decision!=='out-of-scope'&&reasons[e.decision]&&!previouslyShown.has(e.slug)).sort((a,b)=>(b.reward??0)-(a.reward??0)).slice(0,3);
+  if(nearMisses.length){
+    lines.push('', '## '+l('Why other listings were skipped','其他任务为什么没推荐'));
+    for(const x of nearMisses)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+reasons[x.decision]);
+  }
   const decisions={};for(const e of b.entries)decisions[e.decision]=(decisions[e.decision]??0)+1;
   lines.push('',l('Screening counts','筛选统计')+': '+(Object.entries(decisions).map(([k,n])=>k+' '+n).join(' · ')||'0'));
   if(watched.length)lines.push('','## '+l('Selected public entries','关注的公开投稿'));
