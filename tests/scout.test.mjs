@@ -139,3 +139,27 @@ test('local model sees typed facts only and cannot add actions or opportunities'
   const bad=await advise(records,{model:'local-model',fetcher:()=>Response.json({response:'{"index":0,"action":"post"}'})});
   assert.equal(bad.state,'invalid');
 });
+
+test('the report gives safe next steps for fee, account, and genuine build-record gates',()=>{
+  const labels=['fee-unverified','external-account','needs-native-record','needs-native-record'];
+  const entries=labels.map((decision,i)=>({slug:'test-'+i,title:'Test '+i,decision,reward:100}));
+  const partial={complete:false,problem:'fee-unverified',seen:4,entries};
+  const body=report(partial,[],[],clock(1),{at:clock(0)},'zh');
+  for(const expected of [/重新读完公开榜/,/先核对官网费用栏/,/不新建或连接外部账号/,/不要事后补造/])assert.match(body,expected);
+  assert.match(body,/未核实到符合条件的机会/);
+  assert.equal((body.match(/不要事后补造/g)??[]).length,1);
+});
+
+test('next steps preserve evidence distinctions for practice, judging and settled entries',()=>{
+  const {watch}=settings;
+  const empty={complete:true,seen:0,entries:[]};
+  const baseline={slug:watch[0].slug,practice:{state:'visible',rank:7,score:5,cpu:null},final:{state:'hidden'},award:'unverified'};
+  const render=(lifecycle,override={})=>report(empty,[],[{...baseline,lifecycle,...override}],clock(0),null,'en');
+  assert.match(render('open'),/Use practice to measure improvements/);
+  assert.match(render('judging'),/Wait for the posted result/);
+  assert.doesNotMatch(render('judging'),/claim instructions/);
+  assert.match(render('settled'),/Check the posted result for this exact entry/);
+  assert.match(render('settled',{award:'no-payout'}),/No claim is needed/);
+  assert.match(render('settled',{award:'confirmed'}),/claim instructions and deadline/);
+  assert.match(render('unverified'),/Retry the official status and leaderboard/);
+});
