@@ -1,0 +1,5 @@
+/out/
+/demo-out/
+*.mp4
+.env*
+/out-live.log
