@@ -27,10 +27,36 @@ test('two-page scan: optional fees are not missing fees',async()=>{
 });
 test('partial pagination and a repeated cursor cannot look like a quiet scan',async()=>{
   const b=await scanBoard(transport({fetcher:fixture(1)}),Date.parse(clock(1)));
-  assert.equal(b.complete,false);assert.equal(b.seen,2);
+  assert.equal(b.complete,false);assert.equal(b.seen,1);
   assert.match(report(b,changes(b),[],clock(1),{at:clock(0)},'en'),/Last complete snapshot preserved/);
   const loop=await scanBoard(async()=>({items:[],next_cursor:'same'}),Date.parse(clock(0)));
   assert.equal(loop.complete,false);assert.match(loop.problem,/cursor/);
+});
+test('a confirmed fee change is reported separately from current opportunities',async()=>{
+  const base=transport({fetcher:fixture(0)});
+  const prior=await scanBoard(base,Date.parse(clock(0)));
+  const next=await scanBoard(async(op,slug)=>op==='requirements'&&slug==='sample-png'
+    ?{competition:{slug,status:'open'},deliverables:[],checks:[],entry_fee:{amount_usd:'0.50'}}
+    :base(op,slug),Date.parse(clock(1)));
+  const list=changes(next,prior);
+  assert.equal(next.complete,true);
+  assert.deepEqual(list.map(x=>[x.slug,x.decision,x.change]),[['sample-png','paid','ineligible']]);
+  assert.match(report(next,list,[],clock(1),prior,'en'),/None verified in this run.+Previously eligible.+now requires an entry fee/s);
+  assert.match(report(next,list,[],clock(1),prior,'zh'),/现在需要参赛费/);
+  assert.deepEqual(changes(next,next),[]);
+});
+test('partial scans do not infer an exit from a missing row or an unverified rule',async()=>{
+  const prior={...await scanBoard(transport({fetcher:fixture(0)}),Date.parse(clock(0))),at:clock(0)};
+  const check=async i=>scanBoard(transport({fetcher:fixture(i)}),Date.parse(clock(i)));
+  const partial=await check(1);
+  assert.deepEqual(changes(partial,prior),[]);
+  const unclear={...partial,entries:[{slug:'sample-png',decision:'source-unverified'}]};
+  assert.deepEqual(changes(unclear,prior),[]);
+  const complete=await check(2), list=changes(complete,prior);
+  assert.equal(complete.complete,true);
+  assert.deepEqual(list.map(x=>[x.slug,x.decision,x.change]),[['sample-png','not-listed','not-listed']]);
+  assert.match(report(complete,list,[],clock(2),prior,'en'),/no longer listed among open bounties; reason not verified/);
+  assert.deepEqual(changes(complete,complete),[]);
 });
 test('absence of a structured fee is unverified even if the prose says free',()=>{
   const row={slug:'sample-png'};
@@ -58,6 +84,15 @@ test('CLI preserves complete snapshot on a partial second run',async t=>{
   assert.match(await readFile(join(out,'latest.md'),'utf8'),/Partial scan/);
   assert.equal(JSON.parse(await readFile(join(out,'snapshot.json'),'utf8')).at,clock(0));
   assert.equal((await readdir(out)).filter(f=>f.endsWith('.ndjson')).length,2);
+});
+test('CLI reports a disappearance only after a complete follow-up scan',async t=>{
+  const out=await mkdtemp(join(tmpdir(),'lantern-exit-'));t.after(()=>rm(out,{recursive:true,force:true}));
+  const child=spawn(process.execPath,['src/scout.mjs','--replay','--watch','--interval','1','--runs','3','--out',out],{stdio:'ignore'});
+  assert.equal(await new Promise((ok,bad)=>{child.on('error',bad);child.on('exit',ok);}),0);
+  assert.match(await readFile(join(out,'latest.md'),'utf8'),/no longer listed among open bounties; reason not verified/);
+  assert.equal(JSON.parse(await readFile(join(out,'snapshot.json'),'utf8')).at,clock(2));
+  const traces=await Promise.all((await readdir(out)).filter(f=>f.endsWith('.ndjson')).map(f=>readFile(join(out,f),'utf8')));
+  assert.equal(traces.flatMap(t=>t.trim().split('\n').map(JSON.parse)).filter(x=>x.event==='opportunity_change'&&x.change==='not-listed').length,1);
 });
 test('SIGTERM stops a repeating scan without replacing its verified snapshot',async t=>{
   const out=await mkdtemp(join(tmpdir(),'lantern-cancel-'));t.after(()=>rm(out,{recursive:true,force:true}));
