@@ -203,20 +203,34 @@ export function config(raw) {
 }
 export function changes(board, prior) {
   const before=new Map((prior?.entries??[]).map(x=>[x.slug,x]));
+  const after=new Map(board.entries.map(x=>[x.slug,x]));
   const positives=board.entries.filter(x=>x.decision==='eligible');
-  return positives.map(x=>({ ...x,change:!before.has(x.slug)||before.get(x.slug).decision!=='eligible'?'new':x.deadline!==before.get(x.slug).deadline||x.reward!==before.get(x.slug).reward||x.ruleHash!==before.get(x.slug).ruleHash?'updated':'unchanged'}));
+  const list=positives.map(x=>({ ...x,change:!before.has(x.slug)||before.get(x.slug).decision!=='eligible'?'new':x.deadline!==before.get(x.slug).deadline||x.reward!==before.get(x.slug).reward||x.ruleHash!==before.get(x.slug).ruleHash?'updated':'unchanged'}));
+  const decisive=new Set(['paid','out-of-scope','needs-native-record','short-deadline']);
+  for(const x of before.values()){
+    if(x.decision!=='eligible')continue;
+    const current=after.get(x.slug);
+    if(decisive.has(current?.decision))list.push({...current,change:'ineligible'});
+    else if(board.complete&&!current)list.push({...x,decision:'not-listed',change:'not-listed'});
+  }
+  return list;
 }
 
 export function report(b, changes, watched, stamp, prior, language){
   const zh=language==='zh';
   const l=(en,cn)=>zh?cn:en;
-  const header=b.complete?changes.some(x=>x.change!=='unchanged')?l('Verified opportunities changed','有已核实的新机会或规则变化'):l('No meaningful opportunity change','未发现符合条件的新变化'):l('Partial scan: not all sources could be verified','部分巡查：未能核实所有来源');
+  const header=b.complete?changes.some(x=>x.change!=='unchanged')?l('Opportunity changes found','发现机会变化'):l('No meaningful opportunity change','未发现符合条件的新变化'):l('Partial scan: not all sources could be verified','部分巡查：未能核实所有来源');
   const fmt=dt=>new Intl.DateTimeFormat(zh?'zh-CN':'en-GB',{timeZone:'Asia/Shanghai',dateStyle:'medium',timeStyle:'short',hourCycle:'h23'}).format(new Date(dt));
   const lines=['# '+l('Bounty Lantern','赏金巡查助手'),'', '**'+header+'**','',l('Checked','检查时间')+': '+fmt(stamp)+' (UTC+08) · [Make.fun]('+ORIGIN+'/)',l('Listings read','已读取条目')+': '+b.seen];
   if (!b.complete)lines.push(l('Gap','缺口')+': '+b.problem+(prior?.at?' · '+l('Last complete snapshot preserved','保留上次完整快照')+': '+fmt(prior.at):''));
+  const active=changes.filter(x=>x.decision==='eligible');
   lines.push('', '## '+l('Verified opportunities','已核实的机会'));
-  if(!changes.length) lines.push(l('None verified in this run.','本轮未核实到符合条件的机会。'));
-  for(const x of changes)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · $'+x.reward+' · '+fmt(x.deadline)+' (UTC+08) · '+({new:l('new','新增'),updated:l('updated','有变化'),unchanged:l('unchanged','无变化')}[x.change]));
+  if(!active.length) lines.push(l('None verified in this run.','本轮未核实到符合条件的机会。'));
+  for(const x of active)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · $'+x.reward+' · '+fmt(x.deadline)+' (UTC+08) · '+({new:l('new','新增'),updated:l('updated','有变化'),unchanged:l('unchanged','无变化')}[x.change]));
+  const exits=changes.filter(x=>x.change==='ineligible'||x.change==='not-listed');
+  if(exits.length)lines.push('', '## '+l('Previously eligible','上次符合条件的机会'));
+  const reasons={paid:l('now requires an entry fee','现在需要参赛费'),'out-of-scope':l('no longer passes scope or reward screening','已不符合任务范围或奖金筛选条件'),'needs-native-record':l('requires genuine session records','需要真实会话记录'),'short-deadline':l('too little time before the deadline','距离截止时间太短')};
+  for(const x of exits)lines.push('- ['+textMD(x.title)+']('+link(x.slug)+') · '+(x.change==='not-listed'?l('no longer listed among open bounties; reason not verified','已不在开放赏金列表中，原因未核实'):reasons[x.decision]));
   const decisions={};for(const e of b.entries)decisions[e.decision]=(decisions[e.decision]??0)+1;
   lines.push('',l('Screening counts','筛选统计')+': '+(Object.entries(decisions).map(([k,n])=>k+' '+n).join(' · ')||'0'));
   if(watched.length)lines.push('','## '+l('Selected public entries','关注的公开投稿'));
@@ -262,11 +276,13 @@ export async function main(args=process.argv.slice(2)){
         const watched=await Promise.all(settings.watch.map(w=>watchOne(get,w,Date.parse(at))));
         controller.signal.throwIfAborted();
         const list=changes(board,prior);
-        const advice=await advise(list,{model:values.model,signal:controller.signal});
+        const active=list.filter(x=>x.decision==='eligible');
+        for(const x of list)if(x.change!=='unchanged')trace({event:'opportunity_change',slug:x.slug,change:x.change,reason:x.decision});
+        const advice=await advise(active,{model:values.model,signal:controller.signal});
         if(values.model)trace({event:'advisory',state:advice.state,slug:advice.slug});
         controller.signal.throwIfAborted();
         const body=(demo?'**Synthetic replay (not current market data).**\n\n':'')+report(board,list,watched,at,prior,settings.language)+(advice.state==='chosen'?'\n'+(settings.language==='zh'?'可优先查看（本地模型建议）':'Optional local model suggestion')+': ['+advice.slug+']('+link(advice.slug)+')\n':'');
-        trace({event:'completed',complete:board.complete,rows:board.seen,verified:list.length,watch:watched.length});
+        trace({event:'completed',complete:board.complete,rows:board.seen,verified:active.length,watch:watched.length});
         await atomic(join(out,'trace-'+run+'.ndjson'),events.map(e=>JSON.stringify(e)).join('\n')+'\n');
         controller.signal.throwIfAborted();
         await atomic(join(out,'latest.md'),body);

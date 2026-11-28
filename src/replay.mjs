@@ -10,7 +10,7 @@ const board=(key,visible,entries=[])=>({phase:{key,scores_visible:visible,placem
 export const fixture = i => async u=>{
   const p=u.pathname, cursor=u.searchParams.get('cursor'), phase=u.searchParams.get('phase');
   const j=v=>Response.json(v), fail=status=>new Response('',{status});
-  if(p==='/api/competitions')return !cursor?j({items:[open,paid],next_cursor:'next'}):i===1?fail(503):j({items:[bundle],next_cursor:null});
+  if(p==='/api/competitions')return !cursor?j({items:i===0?[open,paid]:[paid],next_cursor:'next'}):i===1?fail(503):j({items:[bundle],next_cursor:null});
   if(p.endsWith('/sample-png/requirements'))return j(req('sample-png'));
   if(p.endsWith('/sample-paid-game/requirements'))return j(req('sample-paid-game',{amount_usd:'0.50'}));
   if(p.endsWith('/sample-site/requirements'))return j(req('sample-site',null,[{name:'bundle',required:true,description:'Native AI coding transcript'}]));
